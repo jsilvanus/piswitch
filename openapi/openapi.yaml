@@ -1,0 +1,691 @@
+openapi: 3.1.0
+info:
+  title: PiSwitch API
+  version: 1.0.0
+  description: Video Mixer and ATEM Switcher Control API
+  contact:
+    name: Pi Ecosystem
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:3103
+    description: Default local server
+  - url: http://{host}:3103
+    variables:
+      host:
+        default: localhost
+        description: Video mixer service hostname
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: getHealthCheck
+      tags:
+        - System
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+                    example: piswitch
+                  connected:
+                    type: boolean
+                  backend:
+                    type: string
+
+  /api/v1/status:
+    get:
+      summary: Get mixer status
+      operationId: getMixerStatus
+      tags:
+        - System
+      responses:
+        '200':
+          description: Mixer status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                    example: piswitch
+                  version:
+                    type: string
+                  backend:
+                    type: string
+                  connected:
+                    type: boolean
+                  programInput:
+                    type: integer
+                    nullable: true
+                  previewInput:
+                    type: integer
+                    nullable: true
+                  transition:
+                    type: object
+                  fadeToBlack:
+                    type: boolean
+                  downstreamKeyers:
+                    type: array
+                    items:
+                      type: object
+                  inputs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MixerInput'
+                  timestamp:
+                    type: string
+                    format: date-time
+
+  /api/v1/events:
+    get:
+      summary: Server-Sent Events stream
+      operationId: getEventsStream
+      tags:
+        - Events
+      description: Connect to receive real-time mixer events
+      responses:
+        '200':
+          description: Event stream established
+          content:
+            text/event-stream:
+              schema:
+                type: object
+
+  /api/v1/video-mixer:
+    get:
+      summary: Get complete mixer state
+      operationId: getMixerState
+      tags:
+        - Mixer State
+      description: Returns full mixer state including inputs, program, preview, transitions, keyers
+      responses:
+        '200':
+          description: Mixer state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MixerState'
+
+  /api/v1/video-mixer/program:
+    put:
+      summary: Set program output
+      operationId: setProgram
+      tags:
+        - Program
+      description: Switch program output to specified input
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  oneOf:
+                    - type: integer
+                      minimum: 1
+                      maximum: 40
+                    - type: string
+                      example: "cam1"
+                      enum: [cam1, altar, camera1, cam2, pulpit, camera2, cam3, camera3]
+      responses:
+        '200':
+          description: Program updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  programInput:
+                    type: integer
+        '422':
+          description: Invalid input
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/preview:
+    put:
+      summary: Set preview output
+      operationId: setPreview
+      tags:
+        - Preview
+      description: Switch preview output to specified input
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  oneOf:
+                    - type: integer
+                    - type: string
+      responses:
+        '200':
+          description: Preview updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  previewInput:
+                    type: integer
+        '422':
+          description: Invalid input
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/cut:
+    post:
+      summary: Cut to program (instant transition)
+      operationId: cut
+      tags:
+        - Transitions
+      description: Immediately switch preview to program without transition
+      responses:
+        '200':
+          description: Cut executed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/auto:
+    post:
+      summary: Auto transition
+      operationId: autoTransition
+      tags:
+        - Transitions
+      description: Execute transition from preview to program with configured settings
+      responses:
+        '200':
+          description: Transition started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/fade-to-black:
+    post:
+      summary: Toggle fade to black
+      operationId: toggleFadeToBlack
+      tags:
+        - Transitions
+      responses:
+        '200':
+          description: Fade to black toggled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  fadeToBlack:
+                    type: boolean
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/dsk/{dskId}:
+    get:
+      summary: Get downstream keyer status
+      operationId: getDSKStatus
+      tags:
+        - Keyers
+      parameters:
+        - name: dskId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4
+      responses:
+        '200':
+          description: DSK status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  enabled:
+                    type: boolean
+                  source:
+                    type: integer
+
+    post:
+      summary: Toggle downstream keyer
+      operationId: toggleDSK
+      tags:
+        - Keyers
+      parameters:
+        - name: dskId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4
+      responses:
+        '200':
+          description: DSK toggled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  id:
+                    type: integer
+                  enabled:
+                    type: boolean
+        '422':
+          description: Invalid DSK ID
+        '503':
+          description: Mixer not connected
+
+  /api/v1/video-mixer/usk/{uskId}:
+    get:
+      summary: Get upstream keyer status
+      operationId: getUSKStatus
+      tags:
+        - Keyers
+      parameters:
+        - name: uskId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4
+      responses:
+        '200':
+          description: USK status
+          content:
+            application/json:
+              schema:
+                type: object
+
+    post:
+      summary: Toggle upstream keyer
+      operationId: toggleUSK
+      tags:
+        - Keyers
+      parameters:
+        - name: uskId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: USK toggled
+
+  /api/v1/video-mixer/media-pool:
+    get:
+      summary: Get media pool state
+      operationId: getMediaPoolState
+      tags:
+        - Media Pool
+      description: Returns media pool configuration, slide buffer, and media players
+      responses:
+        '200':
+          description: Media pool state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connected:
+                    type: boolean
+                  config:
+                    type: object
+                  slideBuffer:
+                    type: object
+                  mediaPlayers:
+                    type: array
+                    items:
+                      type: object
+
+  /api/v1/video-mixer/media-pool/slots:
+    get:
+      summary: List media pool slots
+      operationId: listMediaPoolSlots
+      tags:
+        - Media Pool
+      parameters:
+        - name: pool
+          in: query
+          schema:
+            type: string
+            enum: [still, clip]
+            description: Filter by pool type
+      responses:
+        '200':
+          description: Media pool slots
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slots:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MediaPoolSlot'
+
+  /api/v1/video-mixer/media-pool/slots/{slot}:
+    get:
+      summary: Get specific media pool slot
+      operationId: getMediaPoolSlot
+      tags:
+        - Media Pool
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Slot information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaPoolSlot'
+        '404':
+          description: Slot not found
+        '422':
+          description: Invalid slot number
+
+    put:
+      summary: Upload still image to media pool slot
+      operationId: uploadStillToSlot
+      tags:
+        - Media Pool
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: name
+          in: query
+          schema:
+            type: string
+            description: Name for the still
+        - name: pool
+          in: query
+          schema:
+            type: string
+            enum: [still, clip]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Still uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  slot:
+                    type: integer
+                  name:
+                    type: string
+        '413':
+          description: File too large (max 64MB)
+        '422':
+          description: Invalid slot or empty data
+
+  /api/v1/video-mixer/routing:
+    get:
+      summary: Get routing configuration
+      operationId: getRouting
+      tags:
+        - Routing
+      description: Returns bus assignment and dynamic input reservations
+      responses:
+        '200':
+          description: Routing configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config:
+                    type: object
+                  activeBusOnAir:
+                    type: string
+                  dynamicInputs:
+                    type: array
+                    items:
+                      type: object
+
+    put:
+      summary: Update routing configuration
+      operationId: updateRouting
+      tags:
+        - Routing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                config:
+                  type: object
+                  description: Routing configuration update
+                reservations:
+                  type: object
+                  properties:
+                    pi1:
+                      type: string
+                      nullable: true
+                    pi2:
+                      type: string
+                      nullable: true
+      responses:
+        '200':
+          description: Routing updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  config:
+                    type: object
+                  activeBusOnAir:
+                    type: string
+
+  /api/v1/atem:
+    get:
+      summary: Get ATEM switcher state (alias for video-mixer)
+      operationId: getAtemState
+      tags:
+        - ATEM
+      responses:
+        '200':
+          description: ATEM state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MixerState'
+        '503':
+          description: ATEM not connected
+
+  /api/v1/atem/program:
+    put:
+      summary: Set ATEM program output
+      operationId: setAtemProgram
+      tags:
+        - ATEM
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  oneOf:
+                    - type: integer
+                    - type: string
+      responses:
+        '200':
+          description: Program set
+        '503':
+          description: ATEM not connected
+
+  /api/v1/atem/cut:
+    post:
+      summary: Execute ATEM cut
+      operationId: atemCut
+      tags:
+        - ATEM
+      responses:
+        '200':
+          description: Cut executed
+        '503':
+          description: ATEM not connected
+
+  /api/v1/atem/auto:
+    post:
+      summary: Execute ATEM auto transition
+      operationId: atemAuto
+      tags:
+        - ATEM
+      responses:
+        '200':
+          description: Auto transition executed
+        '503':
+          description: ATEM not connected
+
+components:
+  schemas:
+    MixerState:
+      type: object
+      properties:
+        connected:
+          type: boolean
+        backend:
+          type: string
+        programInput:
+          type: integer
+          nullable: true
+        previewInput:
+          type: integer
+          nullable: true
+        transition:
+          type: object
+        fadeToBlack:
+          type: boolean
+        downstreamKeyers:
+          type: array
+          items:
+            type: object
+        upstreamKeyers:
+          type: array
+          items:
+            type: object
+        inputs:
+          type: array
+          items:
+            $ref: '#/components/schemas/MixerInput'
+        mediaPool:
+          type: object
+
+    MixerInput:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [sdi, hdmi, rtmp, rtsp, phone, test]
+        status:
+          type: string
+          enum: [active, inactive, error]
+        lock:
+          type: boolean
+          nullable: true
+
+    MediaPoolSlot:
+      type: object
+      properties:
+        slot:
+          type: integer
+        name:
+          type: string
+        pool:
+          type: string
+        size:
+          type: integer
+        mediaType:
+          type: string
+        thumbnail:
+          type: string
+          nullable: true
+
+tags:
+  - name: System
+    description: System health and status
+  - name: Events
+    description: Real-time event streaming
+  - name: Mixer State
+    description: Complete mixer state
+  - name: Program
+    description: Program output control
+  - name: Preview
+    description: Preview output control
+  - name: Transitions
+    description: Transition and mix effects
+  - name: Keyers
+    description: Downstream and upstream keyer control
+  - name: Media Pool
+    description: Media pool and still management
+  - name: Routing
+    description: Bus and input routing
+  - name: ATEM
+    description: ATEM switcher commands (aliases for video-mixer)
