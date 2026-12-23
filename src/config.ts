@@ -1,3 +1,5 @@
+import { readAccessConfig, type AccessConfig } from "./access.js";
+
 export interface AppConfig {
   port: number;
   host: string;
@@ -5,6 +7,8 @@ export interface AppConfig {
   atemHost?: string | undefined;
   atemPort: number;
   apiKey?: string | undefined;
+  /** Access levels (piecosystem docs/access-levels.md). Default: enforce off. */
+  access?: AccessConfig | undefined;
   allowedHosts: string[];
   atemDynamicInput: number;
   atlonaAtemOutput: number;
@@ -38,6 +42,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     atemHost,
     atemPort: Number.isInteger(atemPort) && atemPort > 0 ? atemPort : 9910,
     apiKey: env.PISWITCH_API_KEY?.trim() || undefined,
+    access: readAccessConfig(env, "PISWITCH"),
     allowedHosts,
     atemDynamicInput: Number(env.PISWITCH_ATEM_DYNAMIC_INPUT || 4),
     atlonaAtemOutput: Number(env.PISWITCH_ATLONA_ATEM_OUTPUT || 5),
