@@ -6,6 +6,7 @@ import { AtemAdapter } from "./adapters/atem-adapter.js";
 import { PiSoftwareAdapter } from "./adapters/pi-software-adapter.js";
 import { MockAdapter } from "./adapters/mock-adapter.js";
 import { RoutingStore } from "./routing/routing-store.js";
+import { decide, PUBLIC_ROUTES } from "./access.js";
 import { MatrixRouter } from "./routing/matrix-router.js";
 import { registerStatusRoutes } from "./routes/status-routes.js";
 import { registerEventsRoutes } from "./routes/events-routes.js";
@@ -59,8 +60,25 @@ export function buildApp(config: AppConfig, customMixer?: VideoMixerAdapter, cus
     eventBroker.emit({ type: "atem", data: state });
   });
 
-  // Auth Hook (protect non-GET routes if apiKey configured)
-  if (config.apiKey) {
+  // Access levels (piecosystem docs/access-levels.md). `off` keeps the legacy key check below unchanged.
+  const access = config.access ?? { mode: "off" as const, keys: [] };
+  if (access.mode !== "off") {
+    app.addHook("onRequest", async (request, reply) => {
+      if (request.method === "OPTIONS") return;
+      // Loopback and PISWITCH_AUTH_ALLOWED_HOSTS stay exempt, as before.
+      if (config.allowedHosts.includes(request.ip || "")) return;
+      const pattern = request.routeOptions?.url ?? request.url.split("?")[0] ?? request.url;
+      if (PUBLIC_ROUTES.has(`${request.method} ${pattern}`)) return;
+      const decision = decide(request.method, pattern, request.headers.authorization, access.keys);
+      if (decision.allowed) return;
+      if (access.mode === "log") {
+        request.log.warn({ event: "access_would_refuse", route: `${request.method} ${pattern}`, required: decision.required, presented: decision.presented ?? null });
+        return;
+      }
+      if (decision.status === 403) return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Access level too low" } });
+      return reply.code(401).send({ error: { code: "UNAUTHORIZED", message: "Missing or unknown access key" } });
+    });
+  } else if (config.apiKey) {
     app.addHook("onRequest", async (request, reply) => {
       if (request.method === "GET" || request.method === "OPTIONS" || request.method === "HEAD") {
         return;
