@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 export interface CliOptions {
   url: string;
@@ -270,6 +272,20 @@ export async function runCli(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.url.startsWith("file:") && process.argv[1]?.endsWith("cli.ts")) {
+/**
+ * True when this file is the script that was run. Compares real paths, so a symlink
+ * such as ~/.local/bin/<name> -> this file still starts the CLI.
+ */
+function isMainModule(): boolean {
+  const arg = process.argv[1];
+  if (!arg) return false;
+  try {
+    return realpathSync(arg) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   runCli(process.argv.slice(2)).then((code) => process.exit(code));
 }
